@@ -1,0 +1,114 @@
+<!-- templates/currency_savings.html -->
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-12">
+        <div class="card mb-4">
+            <div class="card-header">
+                <h4><i class="fas fa-dollar-sign"></i> Currency Savings - {{ customer.name }}</h4>
+            </div>
+            <div class="card-body">
+                <!-- Summary Cards -->
+                <div class="row mb-4">
+                    {% for code, data in summary.items() %}
+                    <div class="col-md-3 mb-3">
+                        <div class="stats-card text-center" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+                            <i class="fas fa-chart-line fa-3x mb-2"></i>
+                            <h4>{{ code }}</h4>
+                            {% set currency = currencies|selectattr('currency_code', 'equalto', code)|first %}
+                            {% set balance = data.deposits - data.withdrawals %}
+                            <h5>{{ currency.symbol if currency else '$' }}{{ balance|format_decimal }}</h5>
+                            <small>Deposits: {{ currency.symbol if currency else '$' }}{{ data.deposits|format_decimal }} | Withdrawals: {{ currency.symbol if currency else '$' }}{{ data.withdrawals|format_decimal }}</small>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="col-12">
+                        <div class="alert alert-info">No currency savings yet</div>
+                    </div>
+                    {% endfor %}
+                </div>
+                
+                <!-- Add Currency Savings Form -->
+                <h5 class="mb-3"><i class="fas fa-plus-circle"></i> Add Currency Transaction</h5>
+                <form method="POST" action="{{ url_for('add_currency_saving', customer_id=customer.id) }}" class="row g-3 mb-4">
+                    <div class="col-md-3">
+                        <select name="currency_code" class="form-select" required>
+                            <option value="">Select Currency</option>
+                            {% for currency in currencies %}
+                            <option value="{{ currency.currency_code }}">
+                                {{ currency.symbol }} {{ currency.currency_code }} - {{ currency.currency_name }} (1 = ₦{{ currency.rate_to_naira|format_decimal }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <select name="transaction_type" class="form-select" required>
+                            <option value="deposit">Deposit</option>
+                            <option value="withdrawal">Withdraw</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <input type="number" name="amount" class="form-control" placeholder="Amount" step="0.01" required>
+                    </div>
+                    <div class="col-md-3">
+                        <input type="text" name="description" class="form-control" placeholder="Description (optional)">
+                    </div>
+                    <div class="col-md-2">
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="fas fa-save"></i> Add
+                        </button>
+                    </div>
+                </form>
+                
+                <!-- Transaction History -->
+                <h5 class="mb-3"><i class="fas fa-history"></i> Transaction History</h5>
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Currency</th>
+                                <th>Type</th>
+                                <th>Amount</th>
+                                <th>Exchange Rate</th>
+                                <th>Amount in ₦</th>
+                                <th>Description</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for saving in currency_savings %}
+                            {% set currency = currencies|selectattr('currency_code', 'equalto', saving.currency_code)|first %}
+                            <tr>
+                                <td>{{ saving.transaction_date.strftime('%Y-%m-%d %H:%M') }}</td>
+                                <td>
+                                    <strong>{{ saving.currency_code }}</strong><br>
+                                    <small>{{ currency.symbol if currency else '' }}</small>
+                                </td>
+                                <td>
+                                    {% if saving.transaction_type == 'deposit' %}
+                                        <span class="badge bg-success">Deposit</span>
+                                    {% else %}
+                                        <span class="badge bg-danger">Withdrawal</span>
+                                    {% endif %}
+                                </td>
+                                <td class="fw-bold">
+                                    {{ currency.symbol if currency else '' }}{{ saving.amount|format_decimal }}
+                                </td>
+                                <td>{{ currency.symbol if currency else '' }}1 = ₦{{ saving.exchange_rate|format_decimal }}</td>
+                                <td class="text-primary">{{ saving.amount_in_naira|format_currency }}</td>
+                                <td>{{ saving.description or '-' }}</td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="7" class="text-center">No currency savings transactions</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

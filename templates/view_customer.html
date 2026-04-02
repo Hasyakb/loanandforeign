@@ -28,6 +28,9 @@
                     <a href="{{ url_for('edit_customer', customer_id=customer.id) }}" class="btn btn-warning">
                         <i class="fas fa-edit"></i> Edit Customer
                     </a>
+                    <a href="{{ url_for('view_currency_savings', customer_id=customer.id) }}" class="btn btn-info">
+                        <i class="fas fa-dollar-sign"></i> Currency Savings
+                    </a>
                     {% if customer.is_active %}
                         <button class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#deleteModal">
                             <i class="fas fa-trash-alt"></i> Delete Customer
@@ -37,7 +40,7 @@
                             <i class="fas fa-undo-alt"></i> Restore Customer
                         </button>
                     {% endif %}
-                    <button class="btn btn-info" data-bs-toggle="modal" data-bs-target="#proxyModal">
+                    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#proxyModal">
                         <i class="fas fa-user-check"></i> Proxy Collection
                     </button>
                 </div>
@@ -55,7 +58,7 @@
                         <div class="col-12 mb-3">
                             <div class="border rounded p-3">
                                 <i class="fas fa-piggy-bank fa-2x text-success mb-2"></i>
-                                <h5 class="text-success">Total Savings</h5>
+                                <h5 class="text-success">Naira Savings</h5>
                                 <h3>{{ customer.total_savings()|format_currency }}</h3>
                             </div>
                         </div>
@@ -77,6 +80,37 @@
                 </div>
             </div>
         </div>
+        
+        <!-- Currency Exchange Rates Card -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h4><i class="fas fa-exchange-alt"></i> Current Exchange Rates</h4>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-sm">
+                        <tbody>
+                            {% for currency in currencies %}
+                            <tr>
+                                <td>
+                                    <strong>{{ currency.currency_code }}</strong><br>
+                                    <small>{{ currency.currency_name }}</small>
+                                </td>
+                                <td class="text-end">
+                                    <span class="fw-bold">{{ currency.symbol }}1 = ₦{{ currency.rate_to_naira|format_decimal }}</span><br>
+                                    <small>1 {{ currency.currency_code }}</small>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="alert alert-info small mb-0">
+                    <i class="fas fa-info-circle"></i> 
+                    Exchange rates are manually updated. <a href="{{ url_for('manage_currencies') }}">Update rates</a>
+                </div>
+            </div>
+        </div>
     </div>
     
     <div class="col-md-8">
@@ -89,10 +123,10 @@
         </div>
         {% endif %}
         
-        <!-- Add Savings Card -->
+        <!-- Add Naira Savings Card -->
         <div class="card mb-4">
             <div class="card-header">
-                <h4><i class="fas fa-plus-circle"></i> Add Savings Transaction</h4>
+                <h4><i class="fas fa-plus-circle"></i> Add Naira Savings Transaction</h4>
             </div>
             <div class="card-body">
                 <form method="POST" action="{{ url_for('add_saving', customer_id=customer.id) }}" class="row g-3">
@@ -111,6 +145,59 @@
                         <label class="form-label">&nbsp;</label>
                         <button type="submit" class="btn btn-success w-100">
                             <i class="fas fa-plus-circle"></i> Add Transaction
+                        </button>
+                    </div>
+                    <div class="col-md-12">
+                        <label class="form-label">Description (Optional)</label>
+                        <input type="text" name="description" class="form-control" placeholder="Enter description">
+                    </div>
+                </form>
+            </div>
+        </div>
+        
+        <!-- Add Currency Savings Card -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h4><i class="fas fa-dollar-sign"></i> Add Foreign Currency Savings</h4>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-info mb-3">
+                    <i class="fas fa-info-circle"></i>
+                    <strong>Exchange Rates:</strong>
+                    {% for currency in currencies %}
+                        {% if loop.index0 < 3 %}
+                            {{ currency.symbol }}1 {{ currency.currency_code }} = ₦{{ currency.rate_to_naira|format_decimal }}
+                            {% if not loop.last %} | {% endif %}
+                        {% endif %}
+                    {% endfor %}
+                </div>
+                <form method="POST" action="{{ url_for('add_currency_saving', customer_id=customer.id) }}" class="row g-3">
+                    <div class="col-md-3">
+                        <label class="form-label">Currency</label>
+                        <select name="currency_code" class="form-select" required>
+                            <option value="">Select Currency</option>
+                            {% for currency in currencies %}
+                            <option value="{{ currency.currency_code }}">
+                                {{ currency.symbol }} {{ currency.currency_code }} - {{ currency.currency_name }} (1 = ₦{{ currency.rate_to_naira|format_decimal }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label">Type</label>
+                        <select name="transaction_type" class="form-select" required>
+                            <option value="deposit">Deposit</option>
+                            <option value="withdrawal">Withdraw</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Amount</label>
+                        <input type="number" name="amount" class="form-control" placeholder="Amount" step="0.01" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">&nbsp;</label>
+                        <button type="submit" class="btn btn-info w-100">
+                            <i class="fas fa-exchange-alt"></i> Add Currency Transaction
                         </button>
                     </div>
                     <div class="col-md-12">
@@ -230,7 +317,7 @@
         <!-- Savings History Card -->
         <div class="card">
             <div class="card-header">
-                <h4><i class="fas fa-history"></i> Savings History</h4>
+                <h4><i class="fas fa-history"></i> Naira Savings History</h4>
             </div>
             <div class="card-body">
                 <div class="table-responsive">
@@ -263,7 +350,7 @@
                                 </td>
                                 <td class="{% if saving.transaction_type == 'deposit' %}text-success{% else %}text-danger{% endif %} fw-bold">
                                     {{ saving.amount|format_currency }}
-                                </td>
+                                 </td>
                                 <td>
                                     {{ saving.description or '-' }}
                                     {% if 'Proxy collection' in saving.description %}
@@ -278,7 +365,7 @@
                             <tr>
                                 <td colspan="4" class="text-center py-5">
                                     <i class="fas fa-info-circle fa-2x mb-2 text-muted"></i><br>
-                                    No savings transactions found
+                                    No naira savings transactions found
                                 </td>
                             </tr>
                             {% endfor %}
@@ -447,5 +534,17 @@
             bsAlert.close();
         });
     }, 5000);
+    
+    // Format amount inputs as they are typed
+    document.querySelectorAll('input[type="number"]').forEach(input => {
+        input.addEventListener('blur', function() {
+            if (this.value) {
+                let num = parseFloat(this.value);
+                if (!isNaN(num)) {
+                    this.value = num.toFixed(2);
+                }
+            }
+        });
+    });
 </script>
 {% endblock %}

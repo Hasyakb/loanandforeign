@@ -1,0 +1,59 @@
+<!-- templates/add_currency.html -->
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-6 mx-auto">
+        <div class="card">
+            <div class="card-header">
+                <h4><i class="fas fa-plus-circle"></i> Add New Currency</h4>
+            </div>
+            <div class="card-body">
+                <form method="POST">
+                    <div class="mb-3">
+                        <label>Currency Code (e.g., USD, EUR, GBP) *</label>
+                        <input type="text" name="currency_code" class="form-control" 
+                               placeholder="USD" maxlength="3" required>
+                        <small class="text-muted">3-letter currency code (ISO standard)</small>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label>Currency Name *</label>
+                        <input type="text" name="currency_name" class="form-control" 
+                               placeholder="US Dollar" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label>Currency Symbol *</label>
+                        <input type="text" name="symbol" class="form-control" 
+                               placeholder="$" maxlength="5" required>
+                        <small class="text-muted">Example: $, €, £, ¥</small>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label>Exchange Rate (1 unit = ₦ ?) *</label>
+                        <div class="input-group">
+                            <span class="input-group-text">₦</span>
+                            <input type="number" name="rate_to_naira" class="form-control" 
+                                   step="0.01" placeholder="1500" required>
+                        </div>
+                        <small class="text-muted">How many Naira equals 1 unit of this currency</small>
+                    </div>
+                    
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle"></i>
+                        You can always edit this exchange rate later from the Currency Rates page.
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="fas fa-save"></i> Add Currency
+                    </button>
+                    <a href="{{ url_for('manage_currencies') }}" class="btn btn-secondary w-100 mt-2">
+                        <i class="fas fa-times"></i> Cancel
+                    </a>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

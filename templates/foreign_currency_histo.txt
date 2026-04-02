@@ -1,0 +1,320 @@
+<!-- templates/foreign_currency_history.html -->
+{% extends "base.html" %}
+
+{% block content %}
+<h2 class="mb-4"><i class="fas fa-dollar-sign"></i> Foreign Currency Savings History</h2>
+
+<!-- Filter Section -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h5><i class="fas fa-filter"></i> Filter Transactions</h5>
+    </div>
+    <div class="card-body">
+        <form method="GET" action="{{ url_for('foreign_currency_history') }}" class="row g-3">
+            <div class="col-md-3">
+                <label class="form-label">
+                    <i class="fas fa-user"></i> Customer Name
+                </label>
+                <input type="text" name="search_name" class="form-control" 
+                       placeholder="Search by customer name" value="{{ search_name }}">
+                <small class="text-muted">Enter customer name to filter</small>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">
+                    <i class="fas fa-calendar-alt"></i> Start Date
+                </label>
+                <input type="date" name="start_date" class="form-control" value="{{ start_date }}">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">
+                    <i class="fas fa-calendar-alt"></i> End Date
+                </label>
+                <input type="date" name="end_date" class="form-control" value="{{ end_date }}">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">
+                    <i class="fas fa-exchange-alt"></i> Currency
+                </label>
+                <select name="currency_code" class="form-select">
+                    <option value="">All Currencies</option>
+                    {% for currency in currencies %}
+                    <option value="{{ currency.currency_code }}" {% if currency_code == currency.currency_code %}selected{% endif %}>
+                        {{ currency.symbol }} {{ currency.currency_code }} - {{ currency.currency_name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">
+                    <i class="fas fa-exchange-alt"></i> Transaction Type
+                </label>
+                <select name="transaction_type" class="form-select">
+                    <option value="">All Types</option>
+                    <option value="deposit" {% if transaction_type == 'deposit' %}selected{% endif %}>
+                        <i class="fas fa-arrow-down"></i> Deposit
+                    </option>
+                    <option value="withdrawal" {% if transaction_type == 'withdrawal' %}selected{% endif %}>
+                        <i class="fas fa-arrow-up"></i> Withdrawal
+                    </option>
+                </select>
+            </div>
+            <div class="col-md-1 d-flex align-items-end">
+                <button type="submit" class="btn btn-primary me-2 w-100">
+                    <i class="fas fa-search"></i>
+                </button>
+                <a href="{{ url_for('foreign_currency_history') }}" class="btn btn-secondary w-100">
+                    <i class="fas fa-undo"></i>
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Summary Cards -->
+<div class="row mb-4">
+    <div class="col-md-4">
+        <div class="stats-card text-center" style="background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);">
+            <i class="fas fa-arrow-down fa-3x mb-2"></i>
+            <h3>{{ total_deposits|format_currency }}</h3>
+            <p>Total Deposits (₦)</p>
+            <small class="text-white-50">
+                <i class="fas fa-chart-line"></i> All foreign deposits in Naira
+            </small>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="stats-card text-center" style="background: linear-gradient(135deg, #eb3349 0%, #f45c43 100%);">
+            <i class="fas fa-arrow-up fa-3x mb-2"></i>
+            <h3>{{ total_withdrawals|format_currency }}</h3>
+            <p>Total Withdrawals (₦)</p>
+            <small class="text-white-50">
+                <i class="fas fa-chart-line"></i> All foreign withdrawals in Naira
+            </small>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="stats-card text-center" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+            <i class="fas fa-chart-line fa-3x mb-2"></i>
+            <h3>{{ net_savings|format_currency }}</h3>
+            <p>Net Savings (₦)</p>
+            <small class="text-white-50">
+                <i class="fas fa-calculator"></i> Deposits - Withdrawals
+            </small>
+        </div>
+    </div>
+</div>
+
+<!-- Foreign Currency Savings Table -->
+<div class="card">
+    <div class="card-header">
+        <h5><i class="fas fa-history"></i> Foreign Currency Transaction Records</h5>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th><i class="fas fa-calendar-day"></i> Date & Time</th>
+                        <th><i class="fas fa-user"></i> Customer</th>
+                        <th><i class="fas fa-phone"></i> Phone</th>
+                        <th><i class="fas fa-exchange-alt"></i> Currency</th>
+                        <th><i class="fas fa-exchange-alt"></i> Type</th>
+                        <th><i class="fas fa-money-bill-wave"></i> Amount</th>
+                        <th><i class="fas fa-chart-line"></i> Exchange Rate</th>
+                        <th><i class="fas fa-money-bill-wave"></i> Amount in ₦</th>
+                        <th><i class="fas fa-align-left"></i> Description</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for saving in foreign_savings %}
+                    {% set currency = currencies|selectattr('currency_code', 'equalto', saving.currency_code)|first %}
+                    <tr>
+                        <td>
+                            <strong>{{ saving.transaction_date.strftime('%Y-%m-%d') }}</strong><br>
+                            <small class="text-muted">{{ saving.transaction_date.strftime('%H:%M:%S') }}</small>
+                        </d>
+                        <td>
+                            <strong>{{ saving.customer.name }}</strong>
+                        </d>
+                        <td>
+                            <small class="text-muted">{{ saving.customer.phone }}</small>
+                        </d>
+                        <td>
+                            <span class="badge bg-info">
+                                {{ saving.currency_code }}<br>
+                                <small>{{ currency.symbol if currency else '' }}</small>
+                            </span>
+                        </d>
+                        <td>
+                            {% if saving.transaction_type == 'deposit' %}
+                                <span class="badge bg-success">
+                                    <i class="fas fa-plus-circle"></i> Deposit
+                                </span>
+                            {% else %}
+                                <span class="badge bg-danger">
+                                    <i class="fas fa-minus-circle"></i> Withdrawal
+                                </span>
+                            {% endif %}
+                        </d>
+                        <td class="fw-bold">
+                            {{ currency.symbol if currency else '' }}{{ saving.amount|format_decimal }}
+                        </d>
+                        <td>
+                            <small>{{ currency.symbol if currency else '' }}1 = ₦{{ saving.exchange_rate|format_decimal }}</small>
+                        </d>
+                        <td class="text-primary fw-bold">
+                            {{ saving.amount_in_naira|format_currency }}
+                        </d>
+                        <td>
+                            {{ saving.description or '-' }}
+                        </d>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="9" class="text-center py-5">
+                            <i class="fas fa-info-circle fa-3x mb-3 text-muted"></i><br>
+                            <h5>No foreign currency transactions found</h5>
+                            <p class="text-muted">Try adjusting your filters or add a new foreign currency transaction from a customer's profile.</p>
+                            <a href="{{ url_for('customers') }}" class="btn btn-primary mt-2">
+                                <i class="fas fa-users"></i> View Customers
+                            </a>
+                        </d>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        
+        {% if foreign_savings %}
+        <div class="mt-3 d-flex justify-content-between align-items-center">
+            <div class="text-muted">
+                <i class="fas fa-chart-line"></i> Total Records: 
+                <strong>{{ foreign_savings|length|format_number }}</strong>
+            </div>
+            <div class="text-muted">
+                <i class="fas fa-calendar-alt"></i> 
+                {% if start_date or end_date or search_name or currency_code or transaction_type %}
+                    Filtered results
+                {% else %}
+                    Showing all records
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Quick Stats Card -->
+{% if foreign_savings %}
+<div class="card mt-4">
+    <div class="card-header">
+        <h5><i class="fas fa-chart-bar"></i> Quick Statistics</h5>
+    </div>
+    <div class="card-body">
+        {% set deposit_count = foreign_savings|selectattr('transaction_type', 'equalto', 'deposit')|list|length %}
+        {% set withdrawal_count = foreign_savings|selectattr('transaction_type', 'equalto', 'withdrawal')|list|length %}
+        
+        <div class="row">
+            <div class="col-md-3 text-center">
+                <div class="border rounded p-3">
+                    <h6><i class="fas fa-chart-line"></i> Average Deposit (₦)</h6>
+                    {% if deposit_count > 0 %}
+                        <h4 class="text-success">
+                            {{ (total_deposits / deposit_count)|format_currency }}
+                        </h4>
+                        <small class="text-muted">{{ deposit_count|format_number }} transactions</small>
+                    {% else %}
+                        <h4 class="text-muted">N/A</h4>
+                        <small class="text-muted">No deposits</small>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="col-md-3 text-center">
+                <div class="border rounded p-3">
+                    <h6><i class="fas fa-chart-line"></i> Average Withdrawal (₦)</h6>
+                    {% if withdrawal_count > 0 %}
+                        <h4 class="text-danger">
+                            {{ (total_withdrawals / withdrawal_count)|format_currency }}
+                        </h4>
+                        <small class="text-muted">{{ withdrawal_count|format_number }} transactions</small>
+                    {% else %}
+                        <h4 class="text-muted">N/A</h4>
+                        <small class="text-muted">No withdrawals</small>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="col-md-3 text-center">
+                <div class="border rounded p-3">
+                    <h6><i class="fas fa-arrow-down"></i> Deposit Count</h6>
+                    <h4 class="text-success">{{ deposit_count|format_number }}</h4>
+                    <small class="text-muted">Total deposits</small>
+                </div>
+            </div>
+            <div class="col-md-3 text-center">
+                <div class="border rounded p-3">
+                    <h6><i class="fas fa-arrow-up"></i> Withdrawal Count</h6>
+                    <h4 class="text-danger">{{ withdrawal_count|format_number }}</h4>
+                    <small class="text-muted">Total withdrawals</small>
+                </div>
+            </div>
+        </div>
+        
+        <div class="row mt-3">
+            <div class="col-md-4 text-center">
+                <div class="border rounded p-3">
+                    <h6><i class="fas fa-chart-line"></i> Most Used Currency</h6>
+                    {% if foreign_savings %}
+                        {% set currency_counts = {} %}
+                        {% for saving in foreign_savings %}
+                            {% if currency_counts.update({saving.currency_code: currency_counts.get(saving.currency_code, 0) + 1}) %}{% endif %}
+                        {% endfor %}
+                        {% if currency_counts %}
+                            {% set most_used = currency_counts|sort(attribute='1', reverse=True)|first %}
+                            <h4 class="text-primary">{{ most_used[0] }}</h4>
+                            <small class="text-muted">{{ most_used[1] }} transactions</small>
+                        {% else %}
+                            <h4 class="text-muted">N/A</h4>
+                        {% endif %}
+                    {% else %}
+                        <h4 class="text-muted">N/A</h4>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="col-md-4 text-center">
+                <div class="border rounded p-3">
+                    <h6><i class="fas fa-chart-line"></i> Largest Transaction (₦)</h6>
+                    {% if foreign_savings %}
+                        {% set max_transaction = foreign_savings|map(attribute='amount_in_naira')|max %}
+                        <h4 class="text-primary">{{ max_transaction|format_currency }}</h4>
+                        <small class="text-muted">Highest value in Naira</small>
+                    {% else %}
+                        <h4 class="text-muted">N/A</h4>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="col-md-4 text-center">
+                <div class="border rounded p-3">
+                    <h6><i class="fas fa-calendar-week"></i> Most Active Day</h6>
+                    {% if foreign_savings %}
+                        {% set date_counts = {} %}
+                        {% for saving in foreign_savings %}
+                            {% set date_key = saving.transaction_date.strftime('%Y-%m-%d') %}
+                            {% if date_counts.update({date_key: date_counts.get(date_key, 0) + 1}) %}{% endif %}
+                        {% endfor %}
+                        {% if date_counts %}
+                            {% set most_active_date = date_counts|sort(attribute='1', reverse=True)|first %}
+                            <h4 class="text-primary">{{ most_active_date[0] }}</h4>
+                            <small class="text-muted">{{ most_active_date[1] }} transactions</small>
+                        {% else %}
+                            <h4 class="text-muted">N/A</h4>
+                        {% endif %}
+                    {% else %}
+                        <h4 class="text-muted">N/A</h4>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

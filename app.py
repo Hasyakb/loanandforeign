@@ -19,7 +19,8 @@ if app.config['SQLALCHEMY_DATABASE_URI'] and app.config['SQLALCHEMY_DATABASE_URI
 
 db = SQLAlchemy(app)
 
-# Database Models
+# ============ DATABASE MODELS ============
+
 class Customer(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
@@ -33,6 +34,7 @@ class Customer(db.Model):
     savings = db.relationship('Saving', backref='customer', lazy=True, cascade='all, delete-orphan')
     loans = db.relationship('Loan', backref='customer', lazy=True, cascade='all, delete-orphan')
     proxy_collections = db.relationship('ProxyCollection', backref='customer', lazy=True)
+    currency_savings = db.relationship('CustomerCurrencySaving', backref='customer', lazy=True, cascade='all, delete-orphan')
     
     def total_savings(self):
         total = sum(s.amount for s in self.savings if s.transaction_type == 'deposit')
@@ -43,6 +45,40 @@ class Customer(db.Model):
         total_borrowed = sum(l.amount for l in self.loans if l.status == 'active')
         total_repaid = sum(l.amount_repaid for l in self.loans if l.status == 'active')
         return total_borrowed - total_repaid
+    
+    def total_currency_savings(self, currency_code=None):
+        """Get total savings in specific currency or all currencies"""
+        query = CustomerCurrencySaving.query.filter_by(customer_id=self.id, transaction_type='deposit')
+        if currency_code:
+            query = query.filter_by(currency_code=currency_code)
+        
+        total_deposits = sum(s.amount for s in query.all())
+        
+        withdrawals = CustomerCurrencySaving.query.filter_by(
+            customer_id=self.id, 
+            transaction_type='withdrawal'
+        )
+        if currency_code:
+            withdrawals = withdrawals.filter_by(currency_code=currency_code)
+        total_withdrawals = sum(w.amount for w in withdrawals.all())
+        
+        return total_deposits - total_withdrawals
+    
+    def get_currency_savings_summary(self):
+        """Get summary of all currency savings"""
+        currencies = {}
+        all_savings = CustomerCurrencySaving.query.filter_by(customer_id=self.id).all()
+        
+        for saving in all_savings:
+            if saving.currency_code not in currencies:
+                currencies[saving.currency_code] = {'deposits': 0, 'withdrawals': 0}
+            
+            if saving.transaction_type == 'deposit':
+                currencies[saving.currency_code]['deposits'] += saving.amount
+            else:
+                currencies[saving.currency_code]['withdrawals'] += saving.amount
+        
+        return currencies
 
 class Saving(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -105,8 +141,28 @@ class Admin(db.Model):
         """Verify password"""
         return self.password_hash == hashlib.sha256(password.encode()).hexdigest()
 
+class CurrencyRate(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    currency_code = db.Column(db.String(3), nullable=False)  # USD, EUR, GBP, etc.
+    currency_name = db.Column(db.String(50), nullable=False)
+    symbol = db.Column(db.String(5), nullable=False)  # $, €, £
+    rate_to_naira = db.Column(db.Float, nullable=False)  # Exchange rate to NGN
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    is_active = db.Column(db.Boolean, default=True)
+
+class CustomerCurrencySaving(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False)
+    currency_code = db.Column(db.String(3), nullable=False)
+    amount = db.Column(db.Float, nullable=False)
+    amount_in_naira = db.Column(db.Float, nullable=False)  # Converted amount
+    transaction_type = db.Column(db.String(20), nullable=False)  # deposit or withdrawal
+    exchange_rate = db.Column(db.Float, nullable=False)  # Rate at time of transaction
+    description = db.Column(db.String(200))
+    transaction_date = db.Column(db.DateTime, default=datetime.utcnow)
+
 # ============ DECORATORS ============
-# Define decorators before using them in routes
+
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
@@ -130,13 +186,13 @@ def admin_required(f):
     return decorated_function
 
 # ============ TEMPLATE FILTERS ============
+
 @app.template_filter('format_currency')
 def format_currency(value):
     """Format currency with commas and Naira symbol"""
     if value is None:
         return "₦0.00"
     try:
-        # Format with commas and 2 decimal places
         formatted = f"{value:,.2f}"
         return f"₦{formatted}"
     except (ValueError, TypeError):
@@ -162,22 +218,35 @@ def format_decimal(value):
     except (ValueError, TypeError):
         return str(value)
 
-# ============ CREATE TABLES AND DEFAULT ADMIN ============
+# ============ CREATE TABLES AND DEFAULT DATA ============
+
 with app.app_context():
     db.create_all()
     
     # Create default admin if not exists
     if not Admin.query.filter_by(username='admin').first():
         default_admin = Admin(username='admin', full_name='System Administrator')
-        default_admin.set_password('admin123')  # Change this password!
+        default_admin.set_password('admin123')
         db.session.add(default_admin)
         db.session.commit()
         print("Default admin created - Username: admin, Password: admin123")
+    
+    # Initialize default currencies if none exist
+    if not CurrencyRate.query.first():
+        default_currencies = [
+            CurrencyRate(currency_code='USD', currency_name='US Dollar', symbol='$', rate_to_naira=1500.00),
+            CurrencyRate(currency_code='EUR', currency_name='Euro', symbol='€', rate_to_naira=1600.00),
+            CurrencyRate(currency_code='GBP', currency_name='British Pound', symbol='£', rate_to_naira=1900.00),
+        ]
+        for currency in default_currencies:
+            db.session.add(currency)
+        db.session.commit()
+        print("Default currencies added")
 
 # ============ AUTHENTICATION ROUTES ============
+
 @app.route('/login', methods=['GET', 'POST'])
 def login():
-    # If already logged in, redirect to dashboard
     if 'admin_id' in session:
         return redirect(url_for('index'))
     
@@ -188,18 +257,15 @@ def login():
         admin = Admin.query.filter_by(username=username).first()
         
         if admin and admin.check_password(password):
-            # Update last login
             admin.last_login = datetime.utcnow()
             db.session.commit()
             
-            # Set session
             session['admin_id'] = admin.id
             session['admin_username'] = admin.username
             session['admin_name'] = admin.full_name
             
             flash(f'Welcome back, {admin.full_name or admin.username}!', 'success')
             
-            # Redirect to the page they were trying to access
             next_page = request.args.get('next')
             if next_page:
                 return redirect(next_page)
@@ -260,7 +326,6 @@ def add_user():
         full_name = request.form.get('full_name')
         email = request.form.get('email')
         
-        # Check if username exists
         if Admin.query.filter_by(username=username).first():
             flash('Username already exists', 'danger')
             return redirect(url_for('add_user'))
@@ -282,7 +347,6 @@ def add_user():
 @app.route('/admin/delete-user/<int:user_id>')
 @admin_required
 def delete_user(user_id):
-    # Prevent deleting the main admin
     user = Admin.query.get_or_404(user_id)
     if user.username == 'admin':
         flash('Cannot delete the main admin user', 'danger')
@@ -293,7 +357,92 @@ def delete_user(user_id):
     
     return redirect(url_for('manage_users'))
 
+# ============ CURRENCY MANAGEMENT ROUTES ============
+
+@app.route('/currencies')
+@login_required
+def manage_currencies():
+    currencies = CurrencyRate.query.all()
+    return render_template('currencies.html', currencies=currencies)
+
+@app.route('/currency/add', methods=['GET', 'POST'])
+@login_required
+@admin_required
+def add_currency():
+    if request.method == 'POST':
+        currency_code = request.form.get('currency_code').upper()
+        currency_name = request.form.get('currency_name')
+        symbol = request.form.get('symbol')
+        rate_to_naira = float(request.form.get('rate_to_naira'))
+        
+        existing = CurrencyRate.query.filter_by(currency_code=currency_code).first()
+        if existing:
+            flash('Currency already exists!', 'danger')
+            return redirect(url_for('manage_currencies'))
+        
+        currency = CurrencyRate(
+            currency_code=currency_code,
+            currency_name=currency_name,
+            symbol=symbol,
+            rate_to_naira=rate_to_naira
+        )
+        db.session.add(currency)
+        db.session.commit()
+        
+        flash(f'{currency_code} added successfully!', 'success')
+        return redirect(url_for('manage_currencies'))
+    
+    return render_template('add_currency.html')
+
+@app.route('/currency/<int:currency_id>/edit', methods=['POST'])
+@login_required
+@admin_required
+def edit_currency(currency_id):
+    currency = CurrencyRate.query.get_or_404(currency_id)
+    rate_to_naira = float(request.form.get('rate_to_naira'))
+    
+    if rate_to_naira > 0:
+        currency.rate_to_naira = rate_to_naira
+        currency.updated_at = datetime.utcnow()
+        db.session.commit()
+        flash(f'{currency.currency_code} exchange rate updated to ₦{rate_to_naira:,.2f}', 'success')
+    else:
+        flash('Rate must be greater than zero', 'danger')
+    
+    return redirect(url_for('manage_currencies'))
+
+@app.route('/currencies/update-manual', methods=['POST'])
+@login_required
+@admin_required
+def update_rates_manual():
+    """Manually update all rates via form submission"""
+    try:
+        currencies = CurrencyRate.query.all()
+        updated_count = 0
+        
+        for currency in currencies:
+            rate_key = f'rate_{currency.id}'
+            if rate_key in request.form:
+                new_rate = float(request.form.get(rate_key))
+                if new_rate > 0:
+                    currency.rate_to_naira = new_rate
+                    currency.updated_at = datetime.utcnow()
+                    updated_count += 1
+        
+        db.session.commit()
+        
+        if updated_count > 0:
+            flash(f'{updated_count} exchange rate(s) updated successfully!', 'success')
+        else:
+            flash('No rates were updated', 'info')
+            
+    except Exception as e:
+        flash(f'Error updating rates: {str(e)}', 'danger')
+    
+    return redirect(url_for('manage_currencies'))
+
 # ============ CUSTOMER MANAGEMENT ROUTES ============
+
 @app.route('/')
 @login_required
 def index():
@@ -317,7 +466,6 @@ def customers():
 @app.route('/customers/deleted')
 @login_required
 def deleted_customers():
-    """View all soft-deleted customers"""
     search = request.args.get('search', '')
     if search:
         deleted_customers_list = Customer.query.filter(
@@ -339,7 +487,6 @@ def add_customer():
         email = request.form.get('email')
         address = request.form.get('address')
         
-        # Check if customer already exists
         existing = Customer.query.filter_by(phone=phone).first()
         if existing:
             flash('Customer with this phone number already exists!', 'danger')
@@ -367,12 +514,14 @@ def view_customer(customer_id):
     savings_history = customer.savings
     loans = Loan.query.filter_by(customer_id=customer_id, status='active').all()
     completed_loans = Loan.query.filter_by(customer_id=customer_id, status='completed').all()
+    currencies = CurrencyRate.query.filter_by(is_active=True).all()
     
     return render_template('view_customer.html', 
                          customer=customer, 
                          savings_history=savings_history,
                          loans=loans,
-                         completed_loans=completed_loans)
+                         completed_loans=completed_loans,
+                         currencies=currencies)
 
 @app.route('/customer/<int:customer_id>/edit', methods=['GET', 'POST'])
 @login_required
@@ -394,16 +543,13 @@ def edit_customer(customer_id):
 @app.route('/customer/<int:customer_id>/delete', methods=['POST'])
 @login_required
 def delete_customer(customer_id):
-    """Soft delete a customer (mark as inactive)"""
     customer = Customer.query.get_or_404(customer_id)
     
-    # Check if customer has any active loans
     active_loans = Loan.query.filter_by(customer_id=customer_id, status='active').all()
     if active_loans:
         flash(f'Cannot delete {customer.name} because they have active loans. Please settle all loans first.', 'danger')
         return redirect(url_for('view_customer', customer_id=customer_id))
     
-    # Soft delete - mark as inactive
     customer.is_active = False
     db.session.commit()
     
@@ -413,10 +559,8 @@ def delete_customer(customer_id):
 @app.route('/customer/<int:customer_id>/restore', methods=['POST'])
 @login_required
 def restore_customer(customer_id):
-    """Restore a soft-deleted customer"""
     customer = Customer.query.get_or_404(customer_id)
     
-    # Restore - mark as active
     customer.is_active = True
     db.session.commit()
     
@@ -427,26 +571,84 @@ def restore_customer(customer_id):
 @login_required
 @admin_required
 def permanent_delete_customer(customer_id):
-    """Permanently delete a customer and all their data"""
     customer = Customer.query.get_or_404(customer_id)
     
-    # Check if customer has any active loans
     active_loans = Loan.query.filter_by(customer_id=customer_id, status='active').all()
     if active_loans:
         flash(f'Cannot permanently delete {customer.name} because they have active loans.', 'danger')
         return redirect(url_for('view_customer', customer_id=customer_id))
     
-    # Get customer name for flash message
     customer_name = customer.name
-    
-    # Permanently delete (all related records will be deleted due to cascade)
     db.session.delete(customer)
     db.session.commit()
     
     flash(f'Customer {customer_name} has been permanently deleted from the system!', 'warning')
     return redirect(url_for('customers'))
 
+# ============ CURRENCY SAVINGS ROUTES ============
+
+@app.route('/customer/<int:customer_id>/add_currency_saving', methods=['POST'])
+@login_required
+def add_currency_saving(customer_id):
+    customer = Customer.query.get_or_404(customer_id)
+    currency_code = request.form.get('currency_code')
+    amount = float(request.form.get('amount'))
+    transaction_type = request.form.get('transaction_type')
+    description = request.form.get('description', '')
+    
+    currency = CurrencyRate.query.filter_by(currency_code=currency_code, is_active=True).first()
+    if not currency:
+        flash('Currency not supported!', 'danger')
+        return redirect(url_for('view_customer', customer_id=customer_id))
+    
+    amount_in_naira = amount * currency.rate_to_naira
+    
+    if transaction_type == 'withdrawal':
+        current_balance = customer.total_currency_savings(currency_code)
+        if amount > current_balance:
+            flash(f'Insufficient {currency_code} balance! Available: {currency.symbol}{current_balance:,.2f}', 'danger')
+            return redirect(url_for('view_customer', customer_id=customer_id))
+    
+    currency_saving = CustomerCurrencySaving(
+        customer_id=customer_id,
+        currency_code=currency_code,
+        amount=amount,
+        amount_in_naira=amount_in_naira,
+        transaction_type=transaction_type,
+        exchange_rate=currency.rate_to_naira,
+        description=description
+    )
+    
+    db.session.add(currency_saving)
+    db.session.commit()
+    
+    flash(f'{transaction_type.capitalize()} of {currency.symbol}{amount:,.2f} ({currency_code}) recorded! (₦{amount_in_naira:,.2f})', 'success')
+    return redirect(url_for('view_customer', customer_id=customer_id))
+
+@app.route('/customer/<int:customer_id>/currency_savings')
+@login_required
+def view_currency_savings(customer_id):
+    customer = Customer.query.get_or_404(customer_id)
+    currency_savings = CustomerCurrencySaving.query.filter_by(customer_id=customer_id).order_by(CustomerCurrencySaving.transaction_date.desc()).all()
+    currencies = CurrencyRate.query.filter_by(is_active=True).all()
+    
+    summary = {}
+    for saving in currency_savings:
+        if saving.currency_code not in summary:
+            summary[saving.currency_code] = {'deposits': 0, 'withdrawals': 0}
+        if saving.transaction_type == 'deposit':
+            summary[saving.currency_code]['deposits'] += saving.amount
+        else:
+            summary[saving.currency_code]['withdrawals'] += saving.amount
+    
+    return render_template('currency_savings.html', 
+                         customer=customer, 
+                         currency_savings=currency_savings,
+                         summary=summary,
+                         currencies=currencies)
+
 # ============ SAVINGS AND LOAN ROUTES ============
+
 @app.route('/customer/<int:customer_id>/add_saving', methods=['POST'])
 @login_required
 def add_saving(customer_id):
@@ -513,7 +715,6 @@ def repay_loan(customer_id):
         )
         db.session.add(saving)
     
-    # Record loan payment
     payment = LoanPayment(
         loan_id=loan_id,
         amount=amount,
@@ -521,10 +722,8 @@ def repay_loan(customer_id):
     )
     db.session.add(payment)
     
-    # Update loan repayment amount
     loan.amount_repaid += amount
     
-    # Check if loan is fully repaid
     if loan.amount_repaid >= loan.amount:
         loan.status = 'completed'
         flash('Loan fully repaid! Congratulations!', 'success')
@@ -561,7 +760,6 @@ def proxy_collection(customer_id):
         if collection_type == 'loan' and loan_id:
             loan = Loan.query.get(loan_id)
             if loan:
-                # Record payment through proxy
                 payment = LoanPayment(
                     loan_id=loan_id,
                     amount=amount,
@@ -574,7 +772,6 @@ def proxy_collection(customer_id):
                 if loan.amount_repaid >= loan.amount:
                     loan.status = 'completed'
         elif collection_type == 'saving':
-            # Add to savings
             saving = Saving(
                 customer_id=customer_id,
                 amount=amount,
@@ -592,19 +789,17 @@ def proxy_collection(customer_id):
     return render_template('proxy_collection.html', customer=customer, active_loans=active_loans)
 
 # ============ HISTORY ROUTES ============
+
 @app.route('/proxy_history')
 @login_required
 def proxy_history():
-    # Get filter parameters
     search_name = request.args.get('search_name', '')
     start_date = request.args.get('start_date', '')
     end_date = request.args.get('end_date', '')
     collection_type = request.args.get('collection_type', '')
     
-    # Start with base query
     query = ProxyCollection.query
     
-    # Apply filters
     if search_name:
         query = query.filter(
             (ProxyCollection.collector_name.contains(search_name)) |
@@ -624,10 +819,8 @@ def proxy_history():
     if collection_type:
         query = query.filter_by(collection_type=collection_type)
     
-    # Order by most recent first
     proxy_collections = query.order_by(ProxyCollection.collection_date.desc()).all()
     
-    # Get summary statistics
     total_amount = sum(p.amount for p in proxy_collections)
     loan_collections = sum(p.amount for p in proxy_collections if p.collection_type == 'loan')
     saving_collections = sum(p.amount for p in proxy_collections if p.collection_type == 'saving')
@@ -645,16 +838,13 @@ def proxy_history():
 @app.route('/savings_history')
 @login_required
 def savings_history():
-    # Get filter parameters
     search_name = request.args.get('search_name', '')
     start_date = request.args.get('start_date', '')
     end_date = request.args.get('end_date', '')
     transaction_type = request.args.get('transaction_type', '')
     
-    # Start with base query
     query = Saving.query
     
-    # Apply filters
     if search_name:
         query = query.filter(Saving.customer.has(Customer.name.contains(search_name)))
     
@@ -670,10 +860,8 @@ def savings_history():
     if transaction_type:
         query = query.filter_by(transaction_type=transaction_type)
     
-    # Order by most recent first
     savings = query.order_by(Saving.transaction_date.desc()).all()
     
-    # Get summary statistics
     total_deposits = sum(s.amount for s in savings if s.transaction_type == 'deposit')
     total_withdrawals = sum(s.amount for s in savings if s.transaction_type == 'withdrawal')
     net_savings = total_deposits - total_withdrawals
@@ -687,6 +875,61 @@ def savings_history():
                          total_deposits=total_deposits,
                          total_withdrawals=total_withdrawals,
                          net_savings=net_savings)
+
+@app.route('/foreign_currency_history')
+@login_required
+def foreign_currency_history():
+    """View foreign currency savings history"""
+    search_name = request.args.get('search_name', '')
+    start_date = request.args.get('start_date', '')
+    end_date = request.args.get('end_date', '')
+    currency_code = request.args.get('currency_code', '')
+    transaction_type = request.args.get('transaction_type', '')
+    
+    # Start with base query
+    query = CustomerCurrencySaving.query
+    
+    # Apply filters
+    if search_name:
+        query = query.filter(CustomerCurrencySaving.customer.has(Customer.name.contains(search_name)))
+    
+    if start_date:
+        start_date_obj = datetime.strptime(start_date, '%Y-%m-%d')
+        query = query.filter(CustomerCurrencySaving.transaction_date >= start_date_obj)
+    
+    if end_date:
+        end_date_obj = datetime.strptime(end_date, '%Y-%m-%d')
+        end_date_obj = end_date_obj.replace(hour=23, minute=59, second=59)
+        query = query.filter(CustomerCurrencySaving.transaction_date <= end_date_obj)
+    
+    if currency_code:
+        query = query.filter_by(currency_code=currency_code)
+    
+    if transaction_type:
+        query = query.filter_by(transaction_type=transaction_type)
+    
+    # Order by most recent first
+    foreign_savings = query.order_by(CustomerCurrencySaving.transaction_date.desc()).all()
+    
+    # Get summary statistics
+    total_deposits = sum(s.amount_in_naira for s in foreign_savings if s.transaction_type == 'deposit')
+    total_withdrawals = sum(s.amount_in_naira for s in foreign_savings if s.transaction_type == 'withdrawal')
+    net_savings = total_deposits - total_withdrawals
+    
+    # Get available currencies for filter
+    currencies = CurrencyRate.query.filter_by(is_active=True).all()
+    
+    return render_template('foreign_currency_history.html',
+                         foreign_savings=foreign_savings,
+                         search_name=search_name,
+                         start_date=start_date,
+                         end_date=end_date,
+                         currency_code=currency_code,
+                         transaction_type=transaction_type,
+                         total_deposits=total_deposits,
+                         total_withdrawals=total_withdrawals,
+                         net_savings=net_savings,
+                         currencies=currencies)
 
 @app.route('/proxy_collection/<int:proxy_id>')
 @login_required
